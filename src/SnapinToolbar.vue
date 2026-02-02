@@ -114,7 +114,6 @@ const isShapeToolActive = computed(() => {
 
 function setTool(tool: string) {
   if (isWhiteboardMode.value && tool === 'Mouse Pointer') {
-    // 在白板模式下，不允許切換到滑鼠指標工具
     return;
   }
   activeTool.value = tool;
@@ -192,7 +191,6 @@ onUnmounted(() => {
   border-radius: 4px 0 0 4px;
 }
 
-/* Inner container for buttons to ensure central alignment within the 46px stripe */
 .tool-wrapper {
   display: flex;
   flex-direction: column;

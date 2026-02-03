@@ -1,25 +1,39 @@
 <template>
   <div class="toolbar">
     <div class="tool-wrapper">
-      <q-btn icon="open_with" flat round class="drag-btn" title="移動視窗" />
+      <!-- 拖動按鈕 -->
+      <q-btn
+        icon="open_with"
+        flat
+        round
+        class="drag-btn"
+        title="移動視窗"
+        @mousedown="emit('start-drag', $event)"
+      />
+
+      <!-- 筆刷工具 -->
       <q-btn
         icon="brush"
         flat
         round
-        :color="activeTool === 'brush1' ? 'primary' : 'grey'"
-        @click="setTool('brush1')"
+        :color="modelValue === 'brush1' ? 'primary' : 'grey'"
+        @click="updateTool('brush1')"
         class="tool-btn"
         title="畫筆"
       />
+
+      <!-- 軌跡筆工具 -->
       <q-btn
         icon="auto_fix_normal"
         flat
         round
-        :color="activeTool === 'Trail Pen' ? 'primary' : 'grey'"
-        @click="setTool('Trail Pen')"
+        :color="modelValue === 'Trail Pen' ? 'primary' : 'grey'"
+        @click="updateTool('Trail Pen')"
         class="tool-btn"
         title="軌跡筆"
       />
+
+      <!-- 形狀工具選單 -->
       <q-fab
         v-model="isFabOpen"
         :icon="shapeToolIcon"
@@ -31,50 +45,59 @@
       >
         <q-fab-action
           icon="rectangle"
-          @click="setTool('Rectangle')"
+          @click="updateTool('Rectangle')"
           color="primary"
           title="長方形"
         />
         <q-fab-action
           icon="radio_button_unchecked"
-          @click="setTool('Ellipse')"
+          @click="updateTool('Ellipse')"
           color="primary"
           title="橢圓形"
         />
       </q-fab>
+
+      <!-- 滑鼠指標工具 -->
       <q-btn
         icon="mouse"
         flat
         round
-        :color="activeTool === 'Mouse Pointer' ? 'primary' : 'grey'"
-        @click="setTool('Mouse Pointer')"
+        :color="modelValue === 'Mouse Pointer' ? 'primary' : 'grey'"
+        @click="updateTool('Mouse Pointer')"
         class="tool-btn"
+        :disable="isWhiteboardMode"
         title="滑鼠指標"
       />
+
+      <!-- 清除畫布 -->
       <q-btn
         icon="cleaning_services"
         flat
         round
         color="orange"
-        @click="clearCanvas"
+        @click="emit('clear')"
         class="tool-btn"
         title="清除畫布"
       />
+
+      <!-- 白板模式切換 -->
       <q-btn
         icon="layers"
         flat
         round
         :color="isWhiteboardMode ? 'primary' : 'grey'"
-        @click="toggleWhiteboardMode"
+        @click="toggleWhiteboard"
         class="tool-btn"
         title="白板模式"
       />
+
+      <!-- 關閉應用 -->
       <q-btn
         icon="close"
         flat
         round
         color="negative"
-        @click="closeApp"
+        @click="emit('close')"
         class="close-btn"
         title="關閉程式"
       />
@@ -83,87 +106,89 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue';
+import { ref, computed } from 'vue';
 
-declare global {
-  interface Window {
-    electronAPI?: {
-      quitApp: () => Promise<void>;
-      hideWindow: () => Promise<void>;
-      toggleWhiteboard: (isWhiteboardMode: boolean) => void;
-      send: (channel: string, ...args: unknown[]) => void;
-      on: (channel: string, callback: (...args: unknown[]) => void) => void;
-      onClearDrawing: (callback: () => void) => void;
-    };
-  }
+/**
+ * 元件屬性定義
+ */
+interface Props {
+  /** 當前所選工具 (v-model) */
+  modelValue: string;
+  /** 是否開啟白板模式 */
+  isWhiteboardMode?: boolean;
 }
 
-const activeTool = ref('brush1');
-const isWhiteboardMode = ref(false);
+const props = withDefaults(defineProps<Props>(), {
+  isWhiteboardMode: false,
+});
+
+/**
+ * 元件事件定義
+ */
+const emit = defineEmits<{
+  /** 更新工具 */
+  (e: 'update:modelValue', tool: string): void;
+  /** 更新白板模式 */
+  (e: 'update:isWhiteboardMode', val: boolean): void;
+  /** 清除畫布 */
+  (e: 'clear'): void;
+  /** 關閉應用 */
+  (e: 'close'): void;
+  /** 開始拖拽 */
+  (e: 'start-drag', event: MouseEvent): void;
+}>();
+
+/** FAB（浮動操作按鈕）是否展開 */
 const isFabOpen = ref(false);
 
+/**
+ * 根據當前工具返回對應的形狀圖標
+ */
 const shapeToolIcon = computed(() => {
-  if (activeTool.value === 'Rectangle') return 'rectangle';
-  if (activeTool.value === 'Ellipse') return 'radio_button_unchecked';
+  if (props.modelValue === 'Rectangle') return 'rectangle';
+  if (props.modelValue === 'Ellipse') return 'radio_button_unchecked';
   return 'category';
 });
 
+/**
+ * 檢查當前是否選中了形狀工具（矩形或橢圓）
+ */
 const isShapeToolActive = computed(() => {
-  return ['Rectangle', 'Ellipse'].includes(activeTool.value);
+  return ['Rectangle', 'Ellipse'].includes(props.modelValue);
 });
 
-function setTool(tool: string) {
-  if (isWhiteboardMode.value && tool === 'Mouse Pointer') {
+/**
+ * 更新所選工具
+ * @param tool 工具名稱
+ */
+function updateTool(tool: string) {
+  if (props.isWhiteboardMode && tool === 'Mouse Pointer') {
     return;
   }
-  activeTool.value = tool;
+  emit('update:modelValue', tool);
   isFabOpen.value = false;
-  window.electronAPI?.send('set-tool', tool);
-  if (tool === 'Mouse Pointer') {
-    window.electronAPI?.send('set-ignore-mouse-events', true);
-  } else {
-    window.electronAPI?.send('set-ignore-mouse-events', false);
+}
+
+/**
+ * 切換白板模式
+ */
+function toggleWhiteboard() {
+  const newVal = !props.isWhiteboardMode;
+  emit('update:isWhiteboardMode', newVal);
+
+  // 如果切換到白板模式且當前是滑鼠指標，則切換回預設畫筆
+  if (newVal && props.modelValue === 'Mouse Pointer') {
+    emit('update:modelValue', 'brush1');
   }
 }
 
-function clearCanvas() {
-  console.log('clear-canva');
-  window.electronAPI?.send('clear-canvas');
-}
-
-function toggleWhiteboardMode() {
-  isWhiteboardMode.value = !isWhiteboardMode.value;
-  window.electronAPI?.toggleWhiteboard(isWhiteboardMode.value);
-  if (isWhiteboardMode.value && activeTool.value === 'Mouse Pointer') {
-    setTool('brush1');
-  }
-}
-
-function closeApp() {
-  console.log('hide-windows');
-  void window.electronAPI?.hideWindow();
-}
-
-function handleKeydown(e: KeyboardEvent) {
-  window.electronAPI?.send('hotkey-pressed', e.key.toLowerCase());
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeydown);
-  window.electronAPI?.on('update-tool', (tool) => {
-    activeTool.value = tool as string;
+/**
+ * 監聽外部傳入的 fab 關閉需求 (由父元件控制)
+ */
+defineExpose({
+  closeFab: () => {
     isFabOpen.value = false;
-  });
-  window.electronAPI?.on('toggle-whiteboard-hotkey', () => {
-    toggleWhiteboardMode();
-  });
-  window.electronAPI?.on('close-fab', () => {
-    isFabOpen.value = false;
-  });
-});
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown);
+  },
 });
 </script>
 
@@ -172,9 +197,9 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  height: 100%;
+  width: 300px;
   background-color: transparent;
-  padding: 0; /* Remove padding here, move it to the inner container */
+  padding: 0;
   gap: 5px;
   position: relative;
 }
@@ -196,7 +221,6 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   width: 46px;
-  height: 100%;
   padding: 7px 0;
   gap: 5px;
   -webkit-app-region: no-drag;
@@ -205,20 +229,19 @@ onUnmounted(() => {
 .drag-btn {
   width: 32px;
   height: 32px;
-  -webkit-app-region: drag; /* 允許此按鈕拖拽視窗 */
   cursor: move;
 }
 
 .tool-btn {
   width: 32px;
   height: 32px;
-  -webkit-app-region: no-drag; /* 按鈕本身不參與拖拽 */
+  -webkit-app-region: no-drag;
 }
 
 .close-btn {
   margin-top: auto;
   width: 32px;
   height: 32px;
-  -webkit-app-region: no-drag; /* 按鈕本身不參與拖拽 */
+  -webkit-app-region: no-drag;
 }
 </style>

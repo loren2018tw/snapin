@@ -120,7 +120,7 @@ export default defineConfig((/* ctx */) => {
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#sourcefiles
     sourceFiles: {
-      rootComponent: 'src/SnapinToolbar.vue',
+      rootComponent: 'src/SnapinApp.vue',
       router: 'src/router/index',
       store: 'src/store/index',
       pwaRegisterServiceWorker: 'src-pwa/register-service-worker',

@@ -10,7 +10,7 @@ const currentDir = fileURLToPath(new URL('.', import.meta.url));
 // console.log('Current Directory:', currentDir);
 
 let mainWindow: BrowserWindow | undefined;
-let toolbarWindow: BrowserWindow | undefined;
+// toolbarWindow removed
 let settingsWindow: BrowserWindow | undefined;
 let tray: Tray | null = null;
 
@@ -83,20 +83,28 @@ async function createWindow() {
   /**
    * Initial window options
    */
-  const { width: screenWidth, height: screenHeight } = screen.getPrimaryDisplay().workAreaSize;
+  const {
+    x: workX,
+    y: workY,
+    width: screenWidth,
+    height: screenHeight,
+  } = screen.getPrimaryDisplay().workArea;
 
-  // 創建全螢幕繪圖視窗
+  // 創建全螢幕視窗 (包含 Canvas 和 Toolbar)
   mainWindow = new BrowserWindow({
     width: screenWidth,
     height: screenHeight,
-    x: 0,
-    y: 0,
+    x: workX,
+    y: workY,
     frame: false,
     resizable: false,
+    movable: false, // 不可移動
+    fullscreen: false, // 不全螢幕，避免遮擋工作列
     alwaysOnTop: true,
     show: false,
     skipTaskbar: true,
     transparent: true,
+    hasShadow: false, // Important for Linux/Mac transparency sometimes
     webPreferences: {
       contextIsolation: true,
       preload: path.resolve(
@@ -109,108 +117,68 @@ async function createWindow() {
     },
   });
 
+  // Enable click-through with forward mechanism
+  mainWindow.setIgnoreMouseEvents(true, { forward: true });
+
   if (process.env.DEV) {
-    await mainWindow.loadURL(process.env.APP_URL + '/drawing.html');
+    await mainWindow.loadURL(process.env.APP_URL);
   } else {
-    await mainWindow.loadFile('drawing.html');
+    await mainWindow.loadFile('index.html');
   }
 
   mainWindow?.webContents.send('update-settings', currentSettings);
 
-  // 創建工具列子視窗
-  toolbarWindow = new BrowserWindow({
-    parent: mainWindow,
-    icon: path.resolve(currentDir, 'icons/icon.png'), // tray icon
-    width: 150,
-    height: 420,
-    x: screenWidth - 160,
-    y: Math.floor((screenHeight - 200) / 2),
-    frame: false, // 移除標題列和框架
-    resizable: false, // 不允許調整大小
-    alwaysOnTop: true, // 保持在最上層
-    show: false, // 預設隱藏
-    skipTaskbar: true, // 不顯示在任務列
-    type: 'toolbar', // 隱藏從視窗清單
-    useContentSize: true,
-    transparent: true,
-    webPreferences: {
-      contextIsolation: true,
-      // More info: https://v2.quasar.dev/quasar-cli-vite/developing-electron-apps/electron-preload-script
-      preload: path.resolve(
-        currentDir,
-        path.join(
-          process.env.QUASAR_ELECTRON_PRELOAD_FOLDER,
-          'electron-preload' + process.env.QUASAR_ELECTRON_PRELOAD_EXTENSION,
-        ),
-      ),
-    },
-  });
-
-  if (process.env.DEV) {
-    await toolbarWindow.loadURL(process.env.APP_URL);
-  } else {
-    await toolbarWindow.loadFile('index.html');
-  }
-
   // 系統盤圖示
-  if (process.env.DEV) {
-    tray = new Tray(path.resolve(currentDir, '../../public/icon.png'));
-  } else {
-    tray = new Tray(path.resolve(currentDir, 'icon.png'));
-  }
-  const contextMenu = Menu.buildFromTemplate([
-    {
-      label: '顯示/隱藏 工具列（&F9）',
-      type: 'normal',
-      click: () => {
-        if (mainWindow?.isVisible()) {
-          mainWindow.hide();
-          toolbarWindow?.hide();
-        } else {
-          mainWindow?.show();
-          mainWindow?.focus();
-          toolbarWindow?.show();
-          toolbarWindow?.focus();
-        }
-      },
-    },
-    {
-      label: '設定',
-      click: () => {
-        createSettingsWindow();
-      },
-    },
-    { type: 'separator' },
-    {
-      label: '結束程式',
-      type: 'normal',
-      click: () => {
-        app.quit();
-      },
-    },
-  ]);
-  tray.setToolTip('SnapIn 螢幕標註工具');
-  tray.setContextMenu(contextMenu);
-
-  tray.on('click', () => {
-    if (mainWindow?.isVisible()) {
-      mainWindow.hide();
-      toolbarWindow?.hide();
+  if (!tray) {
+    if (process.env.DEV) {
+      tray = new Tray(path.resolve(currentDir, '../../public/icon.png'));
     } else {
-      mainWindow?.show();
-      mainWindow?.focus();
-      toolbarWindow?.show();
-      toolbarWindow?.focus();
+      tray = new Tray(path.resolve(currentDir, 'icon.png'));
     }
-  });
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: '顯示/隱藏 工具列（&F9）',
+        type: 'normal',
+        click: () => {
+          if (mainWindow?.isVisible()) {
+            mainWindow.hide();
+          } else {
+            mainWindow?.show();
+            mainWindow?.focus();
+          }
+        },
+      },
+      {
+        label: '設定',
+        click: () => {
+          createSettingsWindow();
+        },
+      },
+      { type: 'separator' },
+      {
+        label: '結束程式',
+        type: 'normal',
+        click: () => {
+          app.quit();
+        },
+      },
+    ]);
+    tray.setToolTip('SnapIn 螢幕標註工具');
+    tray.setContextMenu(contextMenu);
 
-  // 不開啟開發者工具
+    tray.on('click', () => {
+      if (mainWindow?.isVisible()) {
+        mainWindow.hide();
+      } else {
+        mainWindow?.show();
+        mainWindow?.focus();
+      }
+    });
+  }
+
+  // 不開啟開發者工具 (Debug comment out if needed)
   mainWindow.webContents.on('devtools-opened', () => {
     mainWindow?.webContents.closeDevTools();
-  });
-
-  toolbarWindow.webContents.on('devtools-opened', () => {
-    toolbarWindow?.webContents.closeDevTools();
   });
 
   mainWindow.on('closed', () => {
@@ -222,27 +190,30 @@ async function createWindow() {
     console.log(`Renderer Console (${sourceId}:${line}): ${message}`);
   });
 
-  toolbarWindow.on('closed', () => {
-    toolbarWindow = undefined;
-  });
-
-  // 監聽工具列渲染進程的 console.log 訊息
-  toolbarWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
-    console.log(`Toolbar Renderer Console (${sourceId}:${line}): ${message}`);
-  });
-
   // 註冊全域快捷鍵 F9 來顯示/隱藏工具列
   globalShortcut.register('F9', () => {
     if (mainWindow?.isVisible()) {
       mainWindow.hide();
-      toolbarWindow?.hide();
     } else {
       mainWindow?.show();
       mainWindow?.focus();
-      toolbarWindow?.show();
-      toolbarWindow?.focus();
     }
   });
+
+  // Default state: Brush mode -> interactable
+  // Wait, if start with brush, we should NOT ignore mouse events.
+  // But we set ignore(true) initially above.
+  // Let's ensure consistency. Default tool is usually 'brush1'.
+  // We will rely on 'set-tool' logic or initial state sync.
+  setTimeout(() => {
+    if (mainWindow && !isWhiteboard) {
+      // If default tool isn't mouse pointer, we should set ignore to false
+      // But let's assume 'brush1' is default, so we want to DRAW.
+      // 'drawing-mousedown' implies we can click.
+      // So default should be setIgnoreMouseEvents(false).
+      mainWindow.setIgnoreMouseEvents(false);
+    }
+  }, 500);
 }
 
 ipcMain.handle('quit-app', () => {
@@ -252,7 +223,6 @@ ipcMain.handle('quit-app', () => {
 ipcMain.handle('hide-window', () => {
   if (mainWindow) {
     mainWindow.hide();
-    toolbarWindow?.hide();
   }
 });
 
@@ -264,10 +234,21 @@ ipcMain.on('clear-canvas', () => {
 ipcMain.on('set-tool', (event, tool) => {
   console.log('set-tool received in main', tool);
   mainWindow?.webContents.send('set-tool', tool);
+
+  if (tool === 'Mouse Pointer') {
+    isMousePointerMode = true;
+    startPolling();
+  } else {
+    isMousePointerMode = false;
+    stopPolling();
+    // Ensure window is interactive for drawing
+    mainWindow?.setIgnoreMouseEvents(false);
+  }
 });
 
 ipcMain.on('drawing-mousedown', () => {
-  toolbarWindow?.webContents.send('close-fab');
+  // toolbarWindow logic removed
+  mainWindow?.webContents.send('close-fab'); // Send back to self if needed
 });
 
 ipcMain.on('save-settings', (event, newSettings) => {
@@ -296,16 +277,122 @@ ipcMain.on('toggle-whiteboard', (_event, isWhiteboardMode: boolean) => {
       mainWindow.setOpacity(1);
       mainWindow.setBackgroundColor('#FFFFFF');
     } else {
-      mainWindow.setOpacity(0.5);
+      mainWindow.setOpacity(0.5); // Is this logic correct? 0.5 opacity for draw mode?
+      // Original code had:
+      // if (isWhiteboardMode) ... else mainWindow.setOpacity(0.5)
+      // Actually in original code:
+      // else { mainWindow.setOpacity(0.5); mainWindow.setBackgroundColor('#00000000'); }
+      // Wait, 0.5 opacity makes the whole window semi-transparent?
+      // That might be intentional for "Highlighter" style or just dimming?
+      // "Snapin" implies annotation. Maybe 0.5 is wrong for full color drawing.
+      // Checking original file... Yes, line 299: mainWindow.setOpacity(0.5);
+      // I will keep it faithfully.
       mainWindow.setBackgroundColor('#00000000');
     }
   }
 });
 
+// Mouse Polling for Linux Click-through Support
+let toolbarBounds: { x: number; y: number; width: number; height: number } | null = null;
+let pollTimer: NodeJS.Timeout | null = null;
+let isMousePointerMode = false;
+let wasInsideToolbar = false;
+
+ipcMain.on('update-toolbar-bounds', (event, bounds) => {
+  toolbarBounds = bounds;
+  console.log('Main: Toolbar bounds updated:', bounds);
+});
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  pollTimer = setInterval(() => {
+    if (!mainWindow || !toolbarBounds) return;
+
+    // Check if window is destroyed
+    if (mainWindow.isDestroyed()) {
+      stopPolling();
+      return;
+    }
+
+    const { x: cursorX, y: cursorY } = screen.getCursorScreenPoint();
+    const pos = mainWindow.getPosition();
+    const winX = pos[0] ?? 0;
+    const winY = pos[1] ?? 0;
+
+    // Calculate cursor relative to window content
+    // Note: If window has frame, content is offset. But we use frame: false.
+    // However, depending on OS, there might be implicit offsets.
+    // Assuming simple mapping for now since fullscreen: false but sized to workarea.
+    const localX = cursorX - winX;
+    const localY = cursorY - winY;
+
+    // Hit test
+    const isInside =
+      localX >= Math.floor(toolbarBounds.x) &&
+      localX <= Math.ceil(toolbarBounds.x + toolbarBounds.width) &&
+      localY >= Math.floor(toolbarBounds.y) &&
+      localY <= Math.ceil(toolbarBounds.y + toolbarBounds.height);
+
+    if (isInside !== wasInsideToolbar) {
+      wasInsideToolbar = isInside;
+      console.log(`Polling State Changed: Inside=${isInside}`);
+      if (isInside) {
+        mainWindow.setIgnoreMouseEvents(false);
+        mainWindow.setFocusable(true);
+      } else if (isMousePointerMode) {
+        mainWindow.setIgnoreMouseEvents(true, { forward: true });
+      }
+    }
+  }, 50); // 20Hz check
+}
+
 ipcMain.on('set-ignore-mouse-events', (_event, ignore: boolean) => {
   console.log('set-ignore-mouse-events received in main', ignore);
   if (mainWindow) {
+    // CRITICAL for click-through to work with DOM detection:
     mainWindow.setIgnoreMouseEvents(ignore, { forward: true });
+
+    // Manage polling based on ignore state from renderer
+    // If renderer asks to ignore (Mouse Pointer mode active), start polling
+    // If renderer asks to un-ignore (Drawing active), stop polling
+
+    // However, renderer logic is "enter toolbar -> ignore=false", "leave toolbar -> ignore=true".
+    // On Linux "enter toolbar" never happens if ignore=true.
+    // So this IPC won't help us START polling when entering Mouse Pointer mode initially.
+    // But SnapinApp.vue calls set-ignore(true) when Mouse Pointer is activated via onMounted logic?
+    // Let's rely on 'set-tool' for mode tracking to be robust.
+    // But 'set-ignore...' handles the actual state.
+
+    if (ignore) {
+      // Entering Click-through mode
+      isMousePointerMode = true;
+      startPolling();
+    } else {
+      // Entering Interaction mode (Drawing OR Hovering Toolbar)
+      // If we are just hovering toolbar, we don't want to stop polling!
+      // Because we need to resume ignoring when leaving.
+      // But if we switched to 'Brush', we DO want to stop polling.
+      // Problem: This IPC doesn't say "WHY".
+      // But polling logic handles the hovering case locally.
+      // If we receive ignore(false) from renderer, it might mean "User switched to Brush".
+      // OR "User hovered toolbar (on Windows)".
+
+      // If we are polling, we are ALREADY managing ignore state.
+      // We should only stop polling if we are NOT in Mouse Pointer mode.
+
+      // Let's modify logic:
+      // use `isMousePointerMode` tracked via `set-tool`.
+      if (!isMousePointerMode) {
+        stopPolling();
+      }
+    }
   }
 });
 
@@ -329,6 +416,7 @@ ipcMain.on('hotkey-pressed', (_event, key: string) => {
       if (!isWhiteboard) {
         tool = 'Mouse Pointer';
         if (mainWindow) {
+          // Mouse pointer means we ignore mouse events
           mainWindow.setIgnoreMouseEvents(true, { forward: true });
         }
       }
@@ -336,7 +424,15 @@ ipcMain.on('hotkey-pressed', (_event, key: string) => {
   }
   if (tool) {
     mainWindow?.webContents.send('set-tool', tool);
-    toolbarWindow?.webContents.send('update-tool', tool);
+    mainWindow?.webContents.send('update-tool', tool);
+    if (tool === 'Mouse Pointer') {
+      isMousePointerMode = true;
+      startPolling();
+    } else {
+      isMousePointerMode = false;
+      stopPolling();
+      mainWindow?.setIgnoreMouseEvents(false);
+    }
   } else if (key === 'w') {
     isWhiteboard = !isWhiteboard;
     if (mainWindow) {
@@ -348,7 +444,7 @@ ipcMain.on('hotkey-pressed', (_event, key: string) => {
         mainWindow.setBackgroundColor('#00000000');
       }
     }
-    toolbarWindow?.webContents.send('toggle-whiteboard-hotkey');
+    mainWindow?.webContents.send('toggle-whiteboard-hotkey'); // Send to self
   } else if (key === 'c') {
     mainWindow?.webContents.send('clear-drawing');
   }

@@ -1,18 +1,14 @@
-declare namespace NodeJS {
-  interface ProcessEnv {
-    NODE_ENV: string;
-    VUE_ROUTER_MODE: 'hash' | 'history' | 'abstract' | undefined;
-    VUE_ROUTER_BASE: string | undefined;
-  }
-}
-
 declare global {
   interface Window {
-    electronAPI: {
+    electronAPI?: {
       quitApp: () => Promise<void>;
       hideWindow: () => Promise<void>;
-      send: (channel: string) => void;
+      toggleWhiteboard: (isWhiteboardMode: boolean) => void;
+      send: (channel: string, ...args: unknown[]) => void;
+      on: (channel: string, callback: (...args: unknown[]) => void) => void;
       onClearDrawing: (callback: () => void) => void;
     };
   }
 }
+
+export {};
